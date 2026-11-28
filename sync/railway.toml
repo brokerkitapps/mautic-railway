@@ -1,8 +1,0 @@
-[build]
-builder = "DOCKERFILE"
-dockerfilePath = "sync/Dockerfile"
-
-[deploy]
-startCommand = "python sync_mautic_ids_to_hubspot.py"
-cronSchedule = "*/15 * * * *"
-restartPolicyType = "NEVER"
