@@ -52,6 +52,21 @@ RUN echo '2,7,12,17,22,27,32,37,42,47,52,57 * * * * php /var/www/html/bin/consol
 # Requires MaxMind license key configured in Mautic admin > IP Lookup Settings
 RUN echo '0 4 * * 0 php /var/www/html/bin/console mautic:iplookup:download > /tmp/stdout 2>&1' >> /templates/mautic_cron
 
+# Recycle Symfony Messenger worker processes cleanly to prevent long-running PHP memory creep
+# (observed 326 MB -> 827 MB avg / 1.15 GB max at ~0.002 vCPU on Railway).
+# supervisord has autorestart=true so each worker respawns cleanly in <1s with zero lost messages.
+RUN set -eu; \
+    conf="/etc/supervisor/conf.d/supervisord.conf"; \
+    test -f "$conf"; \
+    sed -i \
+        -e 's|^command=php /var/www/html/bin/console messenger:consume email$|command=php /var/www/html/bin/console messenger:consume email --memory-limit=128M --time-limit=3600|' \
+        -e 's|^command=php /var/www/html/bin/console messenger:consume hit$|command=php /var/www/html/bin/console messenger:consume hit --memory-limit=128M --time-limit=3600|' \
+        -e 's|^command=php /var/www/html/bin/console messenger:consume failed$|command=php /var/www/html/bin/console messenger:consume failed --memory-limit=128M --time-limit=3600|' \
+        "$conf"; \
+    for queue in email hit failed; do \
+        grep -q "^command=php /var/www/html/bin/console messenger:consume ${queue} --memory-limit=128M --time-limit=3600$" "$conf"; \
+    done
+
 # Fix: Enforce DNC (Do Not Contact) compliance on API email sends
 # Mautic 5.x hardcodes ignoreDNC => true for POST /api/emails/{id}/contact/{id}/send,
 # treating all API sends as transactional (bypasses unsubscribe list). We change this to
